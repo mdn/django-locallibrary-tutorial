@@ -94,3 +94,5 @@ ENV/
 # Spyder project settings
 .spyderproject
 
+# macOS specific
+.DS_Store
