@@ -2,7 +2,10 @@
 
 Tutorial "Local Library" website written in Django.
 
-For detailed information about this project see the associated [MDN tutorial home page](https://developer.mozilla.org/en-US/docs/Learn/Server-side/Django/Tutorial_local_library_website).
+For detailed information about this project see the associated [MDN tutorial home page](https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Server-side/Django/Tutorial_local_library_website).
+
+> [!NOTE]
+> **Don't open pull requests against this repository unless you've agreed the changes with the MDN content team first. See [Contributing](#contributing) for further guidance.**
 
 ## Overview
 
@@ -50,3 +53,18 @@ To get this project up and running locally on your computer:
 4. Open a browser to `http://127.0.0.1:8000/admin/` to open the admin site
 5. Create a few test objects of each type.
 6. Open tab to `http://127.0.0.1:8000` to see the main site, with your new objects.
+
+## Contributing
+
+The project is the result of carefully running through all the steps in the [tutorial on MDN](https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Server-side/Django/Tutorial_local_library_website).
+Any changes to this project or the related content on MDN must be synchronized.
+Generally it is better to implement changes here before submitting them to the MDN [content](https://github.com/mdn/content) repo.
+
+Before submitting a PR:
+
+1. Open an issue to discuss your proposed change, here, or on the MDN content repo, and get it agreed with the MDN content team.
+2. Make sure that the tests pass:
+
+   ```bash
+   python3 manage.py test
+   ```

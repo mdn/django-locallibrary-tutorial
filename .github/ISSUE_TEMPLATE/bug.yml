@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Want to fix the problem yourself?** This project is open source and we welcome fixes and improvements from the community!
+        **Want to fix the problem yourself?** This project is open source and we welcome fixes and improvements from the community, once they're agreed with the MDN content team.
 
-        ↩ Check the project [CONTRIBUTING.md](../blob/main/CONTRIBUTING.md) guide to see how to get started.
+        ↩ Check the project [Contributing](../blob/main/README.md#contributing) guide to see how to get started.
   - type: checkboxes
     id: checklist
     attributes:
