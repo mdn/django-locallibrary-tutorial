@@ -58,7 +58,7 @@ To get this project up and running locally on your computer:
 
 This project is the result of carefully running through all the steps in the [Local Library tutorial on MDN](https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Server-side/Django/Tutorial_local_library_website).
 Any changes to this project or the related content on MDN must be synchronized.
-Generally it is better to implement changes here before submitting them to the MDN [content](https://github.com/mdn/content) repo.
+Generally, it is better to implement changes here before submitting them to the [MDN content repository](https://github.com/mdn/content).
 
 Before submitting a PR:
 
