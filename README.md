@@ -2,7 +2,7 @@
 
 Tutorial "Local Library" website written in Django.
 
-For detailed information about this project see the associated [MDN tutorial home page](https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Server-side/Django/Tutorial_local_library_website).
+For detailed information about this project, see the associated [MDN tutorial home page](https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Server-side/Django/Tutorial_local_library_website).
 
 > [!NOTE]
 > **Don't open pull requests against this repository unless you've agreed the changes with the MDN content team first. See [Contributing](#contributing) for further guidance.**
