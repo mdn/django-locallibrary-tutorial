@@ -322,6 +322,8 @@ class RenewBookInstancesViewTest(TestCase):
         response = self.client.post(reverse('renew-book-librarian', kwargs={'pk': self.test_bookinstance1.pk}),
                                     {'renewal_date': valid_date_in_future})
         self.assertRedirects(response, reverse('all-borrowed'))
+        self.test_bookinstance1.refresh_from_db()
+        self.assertEqual(self.test_bookinstance1.due_back, valid_date_in_future)
 
     def test_HTTP404_for_invalid_book_if_logged_in(self):
         import uuid
@@ -453,3 +455,757 @@ class ContentSecurityPolicyTest(TestCase):
         self.assertEqual(
             response.headers['Content-Security-Policy'],
             "default-src 'self'; style-src 'self' https://cdn.jsdelivr.net")
+
+
+class BookPublicBrowsingTest(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.author = Author.objects.create(
+            first_name='Public',
+            last_name='BookAuthor'
+        )
+        cls.genre = Genre.objects.create(name='Public Book Genre')
+        cls.language = Language.objects.create(name='Public Book Language')
+
+        cls.book = Book.objects.create(
+            title='Public Browsing Test Book',
+            author=cls.author,
+            summary='A book created for public browsing tests.',
+            isbn='9781234567890',
+            language=cls.language,
+        )
+        cls.book.genre.add(cls.genre)
+
+    def test_book_list_is_public_and_uses_correct_template(self):
+        response = self.client.get(reverse('books'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'catalog/book_list.html')
+        self.assertContains(response, self.book.title)
+
+    def test_book_detail_is_public_and_uses_correct_template(self):
+        response = self.client.get(
+            reverse('book-detail', kwargs={'pk': self.book.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'catalog/book_detail.html')
+        self.assertContains(response, self.book.title)
+
+
+class GenrePublicBrowsingTest(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.genre = Genre.objects.create(name='Public Browsing Genre')
+
+    def test_genre_list_is_public_and_uses_correct_template(self):
+        response = self.client.get(reverse('genres'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'catalog/genre_list.html')
+        self.assertContains(response, self.genre.name)
+
+    def test_genre_detail_is_public_and_uses_correct_template(self):
+        response = self.client.get(
+            reverse('genre-detail', kwargs={'pk': self.genre.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'catalog/genre_detail.html')
+        self.assertContains(response, self.genre.name)
+
+
+class LanguagePublicBrowsingTest(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.language = Language.objects.create(
+            name='Public Browsing Language'
+        )
+
+    def test_language_list_is_public_and_uses_correct_template(self):
+        response = self.client.get(reverse('languages'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'catalog/language_list.html')
+        self.assertContains(response, self.language.name)
+
+    def test_language_detail_is_public_and_uses_correct_template(self):
+        response = self.client.get(
+            reverse('language-detail', kwargs={'pk': self.language.pk})
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'catalog/language_detail.html')
+        self.assertContains(response, self.language.name)
+
+
+class BookInstancePublicBrowsingTest(TestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        author = Author.objects.create(
+            first_name='Instance',
+            last_name='TestAuthor'
+        )
+        genre = Genre.objects.create(name='Instance Test Genre')
+        language = Language.objects.create(name='Instance Test Language')
+
+        book = Book.objects.create(
+            title='Public BookInstance Test Book',
+            author=author,
+            summary='A book created for BookInstance browsing tests.',
+            isbn='9780987654321',
+            language=language,
+        )
+        book.genre.add(genre)
+
+        cls.book_instance = BookInstance.objects.create(
+            book=book,
+            imprint='Public Browsing Test Imprint',
+            status=BookInstance.LoanStatus.AVAILABLE,
+        )
+
+    def test_bookinstance_list_is_public_and_uses_correct_template(self):
+        response = self.client.get(reverse('bookinstances'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(
+            response, 'catalog/bookinstance_list.html'
+        )
+        self.assertContains(response, 'Public BookInstance Test Book')
+
+    def test_bookinstance_detail_is_public_and_uses_correct_template(self):
+        response = self.client.get(
+            reverse(
+                'bookinstance-detail',
+                kwargs={'pk': self.book_instance.pk}
+            )
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(
+            response, 'catalog/bookinstance_detail.html'
+        )
+        self.assertContains(response, 'Public BookInstance Test Book')
+
+
+class BookCRUDViewTest(TestCase):
+    """Test Book create, update, and delete permissions and behavior."""
+
+    def setUp(self):
+        self.author = Author.objects.create(
+            first_name='Test',
+            last_name='Author',
+        )
+        self.genre = Genre.objects.create(
+            name='Book CRUD Test Genre'
+        )
+        self.language = Language.objects.create(
+            name='Book CRUD Test Language'
+        )
+
+        self.book = Book.objects.create(
+            title='Original Test Book',
+            author=self.author,
+            summary='Original summary',
+            isbn='9781234567890',
+            language=self.language,
+        )
+        self.book.genre.add(self.genre)
+
+        book_content_type = ContentType.objects.get_for_model(Book)
+
+        self.add_user = User.objects.create_user(
+            username='book_add_user',
+            password='TestPassword123!',
+        )
+        self.change_user = User.objects.create_user(
+            username='book_change_user',
+            password='TestPassword123!',
+        )
+        self.delete_user = User.objects.create_user(
+            username='book_delete_user',
+            password='TestPassword123!',
+        )
+
+        add_permission = Permission.objects.get(
+            codename='add_book',
+            content_type=book_content_type,
+        )
+        change_permission = Permission.objects.get(
+            codename='change_book',
+            content_type=book_content_type,
+        )
+        delete_permission = Permission.objects.get(
+            codename='delete_book',
+            content_type=book_content_type,
+        )
+
+        self.add_user.user_permissions.add(add_permission)
+        self.change_user.user_permissions.add(change_permission)
+        self.delete_user.user_permissions.add(delete_permission)
+
+        self.update_url = reverse(
+            'book-update',
+            kwargs={'pk': self.book.pk},
+        )
+        self.delete_url = reverse(
+            'book-delete',
+            kwargs={'pk': self.book.pk},
+        )
+
+    def test_anonymous_user_is_redirected_from_create_view(self):
+        response = self.client.get(reverse('book-create'))
+
+        self.assertRedirects(
+            response,
+            '/accounts/login/?next=/catalog/book/create/',
+        )
+
+    def test_user_without_add_permission_is_forbidden(self):
+        User.objects.create_user(
+            username='book_no_permission',
+            password='TestPassword123!',
+        )
+        self.client.login(
+            username='book_no_permission',
+            password='TestPassword123!',
+        )
+
+        response = self.client.get(reverse('book-create'))
+        self.assertEqual(response.status_code, 403)
+
+    def test_authorized_user_can_create_book(self):
+        self.client.login(
+            username='book_add_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(
+            reverse('book-create'),
+            {
+                'title': 'New Test Book',
+                'author': self.author.pk,
+                'summary': 'New book summary',
+                'isbn': '9781234567891',
+                'genre': [self.genre.pk],
+                'language': self.language.pk,
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            Book.objects.filter(
+                title='New Test Book',
+                isbn='9781234567891',
+            ).exists()
+        )
+
+    def test_authorized_user_can_update_book(self):
+        self.client.login(
+            username='book_change_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(
+            self.update_url,
+            {
+                'title': 'Updated Test Book',
+                'author': self.author.pk,
+                'summary': 'Updated summary',
+                'isbn': '9781234567890',
+                'genre': [self.genre.pk],
+                'language': self.language.pk,
+            },
+        )
+
+        self.book.refresh_from_db()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.book.title, 'Updated Test Book')
+        self.assertEqual(self.book.summary, 'Updated summary')
+
+    def test_anonymous_user_is_redirected_from_update_view(self):
+        response = self.client.get(self.update_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_authorized_user_can_delete_book_without_copies(self):
+        self.client.login(
+            username='book_delete_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(self.delete_url)
+
+        self.assertRedirects(response, reverse('books'))
+        self.assertFalse(
+            Book.objects.filter(pk=self.book.pk).exists()
+        )
+
+    def test_book_with_related_bookinstance_cannot_be_deleted(self):
+        BookInstance.objects.create(
+            book=self.book,
+            imprint='Test imprint',
+            status=BookInstance.LoanStatus.AVAILABLE,
+        )
+
+        self.client.login(
+            username='book_delete_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(self.delete_url)
+
+        self.assertRedirects(response, self.delete_url)
+        self.assertTrue(
+            Book.objects.filter(pk=self.book.pk).exists()
+        )
+
+    def test_anonymous_user_is_redirected_from_delete_view(self):
+        response = self.client.get(self.delete_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+
+class GenreCRUDViewTest(TestCase):
+    """Test Genre create, update, and delete permissions and behavior."""
+
+    def setUp(self):
+        self.genre = Genre.objects.create(
+            name='Original CRUD Test Genre'
+        )
+
+        content_type = ContentType.objects.get_for_model(Genre)
+
+        self.add_user = User.objects.create_user(
+            username='genre_add_user',
+            password='TestPassword123!',
+        )
+        self.change_user = User.objects.create_user(
+            username='genre_change_user',
+            password='TestPassword123!',
+        )
+        self.delete_user = User.objects.create_user(
+            username='genre_delete_user',
+            password='TestPassword123!',
+        )
+
+        add_permission = Permission.objects.get(
+            codename='add_genre',
+            content_type=content_type,
+        )
+        change_permission = Permission.objects.get(
+            codename='change_genre',
+            content_type=content_type,
+        )
+        delete_permission = Permission.objects.get(
+            codename='delete_genre',
+            content_type=content_type,
+        )
+
+        self.add_user.user_permissions.add(add_permission)
+        self.change_user.user_permissions.add(change_permission)
+        self.delete_user.user_permissions.add(delete_permission)
+
+        self.update_url = reverse(
+            'genre-update',
+            kwargs={'pk': self.genre.pk},
+        )
+        self.delete_url = reverse(
+            'genre-delete',
+            kwargs={'pk': self.genre.pk},
+        )
+
+    def test_anonymous_user_is_redirected_from_create_view(self):
+        response = self.client.get(reverse('genre-create'))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_user_without_add_permission_is_forbidden(self):
+        User.objects.create_user(
+            username='genre_no_permission',
+            password='TestPassword123!',
+        )
+        self.client.login(
+            username='genre_no_permission',
+            password='TestPassword123!',
+        )
+
+        response = self.client.get(reverse('genre-create'))
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_authorized_user_can_create_genre(self):
+        self.client.login(
+            username='genre_add_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(
+            reverse('genre-create'),
+            {'name': 'New CRUD Test Genre'},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            Genre.objects.filter(
+                name='New CRUD Test Genre'
+            ).exists()
+        )
+
+    def test_anonymous_user_is_redirected_from_update_view(self):
+        response = self.client.get(self.update_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_authorized_user_can_update_genre(self):
+        self.client.login(
+            username='genre_change_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(
+            self.update_url,
+            {'name': 'Updated CRUD Test Genre'},
+        )
+
+        self.genre.refresh_from_db()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            self.genre.name,
+            'Updated CRUD Test Genre',
+        )
+
+    def test_anonymous_user_is_redirected_from_delete_view(self):
+        response = self.client.get(self.delete_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_authorized_user_can_delete_genre(self):
+        self.client.login(
+            username='genre_delete_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(self.delete_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(response, reverse('genres'))
+        self.assertFalse(
+            Genre.objects.filter(pk=self.genre.pk).exists()
+        )
+
+class LanguageCRUDViewTest(TestCase):
+    """Test Language create, update, and delete permissions and behavior."""
+
+    def setUp(self):
+        self.language = Language.objects.create(
+            name='Original CRUD Test Language'
+        )
+
+        content_type = ContentType.objects.get_for_model(Language)
+
+        self.add_user = User.objects.create_user(
+            username='language_add_user',
+            password='TestPassword123!',
+        )
+        self.change_user = User.objects.create_user(
+            username='language_change_user',
+            password='TestPassword123!',
+        )
+        self.delete_user = User.objects.create_user(
+            username='language_delete_user',
+            password='TestPassword123!',
+        )
+
+        add_permission = Permission.objects.get(
+            codename='add_language',
+            content_type=content_type,
+        )
+        change_permission = Permission.objects.get(
+            codename='change_language',
+            content_type=content_type,
+        )
+        delete_permission = Permission.objects.get(
+            codename='delete_language',
+            content_type=content_type,
+        )
+
+        self.add_user.user_permissions.add(add_permission)
+        self.change_user.user_permissions.add(change_permission)
+        self.delete_user.user_permissions.add(delete_permission)
+
+        self.update_url = reverse(
+            'language-update',
+            kwargs={'pk': self.language.pk},
+        )
+        self.delete_url = reverse(
+            'language-delete',
+            kwargs={'pk': self.language.pk},
+        )
+
+    def test_anonymous_user_is_redirected_from_create_view(self):
+        response = self.client.get(reverse('language-create'))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_user_without_add_permission_is_forbidden(self):
+        User.objects.create_user(
+            username='language_no_permission',
+            password='TestPassword123!',
+        )
+        self.client.login(
+            username='language_no_permission',
+            password='TestPassword123!',
+        )
+
+        response = self.client.get(reverse('language-create'))
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_authorized_user_can_create_language(self):
+        self.client.login(
+            username='language_add_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(
+            reverse('language-create'),
+            {'name': 'New CRUD Test Language'},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            Language.objects.filter(
+                name='New CRUD Test Language'
+            ).exists()
+        )
+
+    def test_anonymous_user_is_redirected_from_update_view(self):
+        response = self.client.get(self.update_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_authorized_user_can_update_language(self):
+        self.client.login(
+            username='language_change_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(
+            self.update_url,
+            {'name': 'Updated CRUD Test Language'},
+        )
+
+        self.language.refresh_from_db()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            self.language.name,
+            'Updated CRUD Test Language',
+        )
+
+    def test_anonymous_user_is_redirected_from_delete_view(self):
+        response = self.client.get(self.delete_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_authorized_user_can_delete_language(self):
+        self.client.login(
+            username='language_delete_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(self.delete_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(response, reverse('languages'))
+        self.assertFalse(
+            Language.objects.filter(pk=self.language.pk).exists()
+        )
+
+class BookInstanceCRUDViewTest(TestCase):
+    """Test BookInstance create, update, and delete permissions and behavior."""
+
+    def setUp(self):
+        self.genre = Genre.objects.create(
+            name='BookInstance CRUD Test Genre'
+        )
+        self.language = Language.objects.create(
+            name='BookInstance CRUD Test Language'
+        )
+        self.author = Author.objects.create(
+            first_name='BookInstance',
+            last_name='CRUD Author',
+        )
+        self.book = Book.objects.create(
+            title='BookInstance CRUD Test Book',
+            author=self.author,
+            summary='Book used for BookInstance CRUD tests.',
+            isbn='9781111111111',
+            language=self.language,
+        )
+        self.book.genre.add(self.genre)
+
+        self.borrower = User.objects.create_user(
+            username='bookinstance_borrower',
+            password='TestPassword123!',
+        )
+
+        self.bookinstance = BookInstance.objects.create(
+            book=self.book,
+            imprint='Original CRUD Imprint',
+            status='a',
+        )
+
+        content_type = ContentType.objects.get_for_model(BookInstance)
+
+        self.add_user = User.objects.create_user(
+            username='bookinstance_add_user',
+            password='TestPassword123!',
+        )
+        self.change_user = User.objects.create_user(
+            username='bookinstance_change_user',
+            password='TestPassword123!',
+        )
+        self.delete_user = User.objects.create_user(
+            username='bookinstance_delete_user',
+            password='TestPassword123!',
+        )
+
+        add_permission = Permission.objects.get(
+            codename='add_bookinstance',
+            content_type=content_type,
+        )
+        change_permission = Permission.objects.get(
+            codename='change_bookinstance',
+            content_type=content_type,
+        )
+        delete_permission = Permission.objects.get(
+            codename='delete_bookinstance',
+            content_type=content_type,
+        )
+
+        self.add_user.user_permissions.add(add_permission)
+        self.change_user.user_permissions.add(change_permission)
+        self.delete_user.user_permissions.add(delete_permission)
+
+        self.update_url = reverse(
+            'bookinstance-update',
+            kwargs={'pk': self.bookinstance.pk},
+        )
+        self.delete_url = reverse(
+            'bookinstance-delete',
+            kwargs={'pk': self.bookinstance.pk},
+        )
+
+    def test_anonymous_user_is_redirected_from_create_view(self):
+        response = self.client.get(reverse('bookinstance-create'))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_user_without_add_permission_is_forbidden(self):
+        User.objects.create_user(
+            username='bookinstance_no_permission',
+            password='TestPassword123!',
+        )
+        self.client.login(
+            username='bookinstance_no_permission',
+            password='TestPassword123!',
+        )
+
+        response = self.client.get(reverse('bookinstance-create'))
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_authorized_user_can_create_bookinstance(self):
+        self.client.login(
+            username='bookinstance_add_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(
+            reverse('bookinstance-create'),
+            {
+                'book': self.book.pk,
+                'imprint': 'New CRUD Imprint',
+                'due_back': '',
+                'borrower': '',
+                'status': 'a',
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        created_instance = BookInstance.objects.get(
+            imprint='New CRUD Imprint'
+        )
+        self.assertEqual(created_instance.book, self.book)
+        self.assertEqual(created_instance.status, 'a')
+
+    def test_anonymous_user_is_redirected_from_update_view(self):
+        response = self.client.get(self.update_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_authorized_user_can_update_bookinstance(self):
+        self.client.login(
+            username='bookinstance_change_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(
+            self.update_url,
+            {
+                'imprint': 'Updated CRUD Imprint',
+                'due_back': '',
+                'borrower': '',
+                'status': 'm',
+            },
+        )
+
+        self.bookinstance.refresh_from_db()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            self.bookinstance.imprint,
+            'Updated CRUD Imprint',
+        )
+        self.assertEqual(self.bookinstance.status, 'm')
+
+    def test_anonymous_user_is_redirected_from_delete_view(self):
+        response = self.client.get(self.delete_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/accounts/login/', response.url)
+
+    def test_authorized_user_can_delete_bookinstance(self):
+        self.client.login(
+            username='bookinstance_delete_user',
+            password='TestPassword123!',
+        )
+
+        response = self.client.post(self.delete_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(response, reverse('bookinstances'))
+        self.assertFalse(
+            BookInstance.objects.filter(
+                pk=self.bookinstance.pk
+            ).exists()
+        )
