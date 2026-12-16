@@ -1209,3 +1209,42 @@ class BookInstanceCRUDViewTest(TestCase):
                 pk=self.bookinstance.pk
             ).exists()
         )
+
+class AllBorrowedViewPermissionTest(TestCase):
+    """EP-03 US-05.1 / US-05.2: all borrowed books permission checks."""
+
+    def setUp(self):
+        self.user_without_permission = User.objects.create_user(
+            username='all_borrowed_no_perm',
+            password='TestPassword123!',
+        )
+        self.user_with_permission = User.objects.create_user(
+            username='all_borrowed_with_perm',
+            password='TestPassword123!',
+        )
+
+        permission = Permission.objects.get(
+            codename='can_mark_returned',
+            content_type=ContentType.objects.get_for_model(BookInstance),
+        )
+        self.user_with_permission.user_permissions.add(permission)
+
+    def test_all_borrowed_view_returns_403_without_permission_us_05_1(self):
+        self.client.login(
+            username='all_borrowed_no_perm',
+            password='TestPassword123!',
+        )
+
+        response = self.client.get(reverse('all-borrowed'))
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_all_borrowed_view_returns_200_with_permission_us_05_2(self):
+        self.client.login(
+            username='all_borrowed_with_perm',
+            password='TestPassword123!',
+        )
+
+        response = self.client.get(reverse('all-borrowed'))
+
+        self.assertEqual(response.status_code, 200)
