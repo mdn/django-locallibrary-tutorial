@@ -1,0 +1,284 @@
+name: Django CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  django-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        id: checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare artifacts directory
+        if: always()
+        run: mkdir -p artifacts
+
+      - name: Set up Python 3.12
+        id: setup
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        id: deps
+        if: always()
+        run: |
+          set +e
+          status="NOT_EXECUTED"
+          exit_code="null"
+          duration=0
+
+          if [[ "${{ steps.checkout.outcome }}" == "success" && "${{ steps.setup.outcome }}" == "success" ]]; then
+            start=$(date +%s)
+            python -m pip install -r requirements.txt > artifacts/pip-install.log 2>&1
+            ec=$?
+            end=$(date +%s)
+            duration=$((end - start))
+            exit_code=$ec
+
+            if [[ $ec -eq 0 ]]; then
+              status="PASS"
+            else
+              status="FAIL"
+            fi
+          else
+            echo "NOT EXECUTED: checkout or Python setup failed." > artifacts/pip-install.log
+          fi
+
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
+          echo "duration=$duration" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Django system check
+        id: django_check
+        if: always()
+        run: |
+          set +e
+          status="NOT_EXECUTED"
+          exit_code="null"
+          duration=0
+
+          if [[ "${{ steps.deps.outputs.status }}" == "PASS" ]]; then
+            start=$(date +%s)
+            python manage.py check > artifacts/django-check.log 2>&1
+            ec=$?
+            end=$(date +%s)
+            duration=$((end - start))
+            exit_code=$ec
+
+            if [[ $ec -eq 0 ]]; then
+              status="PASS"
+            else
+              status="FAIL"
+            fi
+          else
+            echo "NOT EXECUTED: dependency installation did not pass." > artifacts/django-check.log
+          fi
+
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
+          echo "duration=$duration" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Collect static files
+        id: collectstatic
+        if: always()
+        run: |
+          set +e
+          status="NOT_EXECUTED"
+          exit_code="null"
+          duration=0
+
+          if [[ "${{ steps.deps.outputs.status }}" == "PASS" ]]; then
+            start=$(date +%s)
+            python manage.py collectstatic --noinput > artifacts/collectstatic.log 2>&1
+            ec=$?
+            end=$(date +%s)
+            duration=$((end - start))
+            exit_code=$ec
+
+            if [[ $ec -eq 0 ]]; then
+              status="PASS"
+            else
+              status="FAIL"
+            fi
+          else
+            echo "NOT EXECUTED: dependency installation did not pass." > artifacts/collectstatic.log
+          fi
+
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
+          echo "duration=$duration" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Django test suite
+        id: django_tests
+        if: always()
+        run: |
+          set +e
+          status="NOT_EXECUTED"
+          exit_code="null"
+          duration=0
+
+          if [[ "${{ steps.deps.outputs.status }}" == "PASS" &&
+                "${{ steps.collectstatic.outputs.status }}" == "PASS" ]]; then
+            start=$(date +%s)
+            python manage.py test > artifacts/django-test.log 2>&1
+            ec=$?
+            end=$(date +%s)
+            duration=$((end - start))
+            exit_code=$ec
+
+            if [[ $ec -eq 0 ]]; then
+              status="PASS"
+            else
+              status="FAIL"
+            fi
+          else
+            echo "NOT EXECUTED: dependency installation or static collection did not pass." > artifacts/django-test.log
+          fi
+
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
+          echo "duration=$duration" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Generate and validate CI metrics
+        id: metrics
+        if: always()
+        run: |
+          set +e
+
+          deps_status="${{ steps.deps.outputs.status }}"
+          deps_exit="${{ steps.deps.outputs.exit_code }}"
+          deps_duration="${{ steps.deps.outputs.duration }}"
+
+          check_status="${{ steps.django_check.outputs.status }}"
+          check_exit="${{ steps.django_check.outputs.exit_code }}"
+          check_duration="${{ steps.django_check.outputs.duration }}"
+
+          static_status="${{ steps.collectstatic.outputs.status }}"
+          static_exit="${{ steps.collectstatic.outputs.exit_code }}"
+          static_duration="${{ steps.collectstatic.outputs.duration }}"
+
+          test_status="${{ steps.django_tests.outputs.status }}"
+          test_exit="${{ steps.django_tests.outputs.exit_code }}"
+          test_duration="${{ steps.django_tests.outputs.duration }}"
+
+          checkout_status="${{ steps.checkout.outcome }}"
+          setup_status="${{ steps.setup.outcome }}"
+
+          overall="PASS"
+          if [[ "$checkout_status" != "success" || "$setup_status" != "success" || "$deps_status" != "PASS" ||
+                "$check_status" != "PASS" || "$static_status" != "PASS" ||
+                "$test_status" != "PASS" ]]; then
+            overall="FAIL"
+          fi
+
+          gen_ec=0
+          printf '{
+            "checkout": "%s",
+            "python_setup": "%s",
+            "dependencies": {
+              "status": "%s",
+              "exit_code": %s,
+              "duration_seconds": %s
+            },
+            "django_check": {
+              "status": "%s",
+              "exit_code": %s,
+              "duration_seconds": %s
+            },
+            "collectstatic": {
+              "status": "%s",
+              "exit_code": %s,
+              "duration_seconds": %s
+            },
+            "django_tests": {
+              "status": "%s",
+              "exit_code": %s,
+              "duration_seconds": %s
+            },
+            "overall": "%s"
+          }\n' \
+            "${{ steps.checkout.outcome }}" \
+            "${{ steps.setup.outcome }}" \
+            "$deps_status" "$deps_exit" "$deps_duration" \
+            "$check_status" "$check_exit" "$check_duration" \
+            "$static_status" "$static_exit" "$static_duration" \
+            "$test_status" "$test_exit" "$test_duration" \
+            "$overall" > artifacts/ci-metrics.json 2> artifacts/ci-metrics-generation.log
+
+          gen_ec=$?
+          validation_ec=1
+
+          if [[ $gen_ec -eq 0 ]]; then
+            python -m json.tool artifacts/ci-metrics.json > /dev/null 2> artifacts/ci-metrics-validation.log
+            validation_ec=$?
+          else
+            echo "Metrics generation failed." > artifacts/ci-metrics-validation.log
+          fi
+
+          metrics_status="PASS"
+          if [[ $gen_ec -ne 0 || $validation_ec -ne 0 ]]; then
+            metrics_status="FAIL"
+          fi
+
+          echo "status=$metrics_status" >> "$GITHUB_OUTPUT"
+          echo "generation_exit_code=$gen_ec" >> "$GITHUB_OUTPUT"
+          echo "validation_exit_code=$validation_ec" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Final workflow gate
+        if: always()
+        run: |
+          set -e
+
+          required_files=(
+            artifacts/pip-install.log
+            artifacts/django-check.log
+            artifacts/collectstatic.log
+            artifacts/django-test.log
+            artifacts/ci-metrics.json
+            artifacts/ci-metrics-generation.log
+            artifacts/ci-metrics-validation.log
+          )
+
+          for file in "${required_files[@]}"; do
+            if [[ ! -f "$file" ]]; then
+              echo "Required artifact missing: $file"
+              exit 1
+            fi
+          done
+
+          [[ "${{ steps.checkout.outcome }}" == "success" ]]
+          [[ "${{ steps.setup.outcome }}" == "success" ]]
+          [[ "${{ steps.deps.outputs.status }}" == "PASS" ]]
+          [[ "${{ steps.django_check.outputs.status }}" == "PASS" ]]
+          [[ "${{ steps.collectstatic.outputs.status }}" == "PASS" ]]
+          [[ "${{ steps.django_tests.outputs.status }}" == "PASS" ]]
+          [[ "${{ steps.metrics.outputs.status }}" == "PASS" ]]
+
+          echo "All required Django CI checks passed."
+
+      - name: Upload execution logs and CI metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: django-ci-artifacts
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 7
