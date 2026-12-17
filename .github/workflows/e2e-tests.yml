@@ -40,6 +40,11 @@ jobs:
             --settings=locallibrary.settings_e2e \
             > artifacts/e2e/django-check.log 2>&1
 
+      - name: Collect static files
+        run: |
+          python manage.py collectstatic --noinput \
+            --settings=locallibrary.settings_e2e
+
       - name: Run Playwright E2E tests
         run: |
           set -o pipefail
