@@ -94,3 +94,7 @@ ENV/
 # Spyder project settings
 .spyderproject
 
+
+# E2E test artifacts and pytest cache
+/artifacts/
+/.pytest_cache/
