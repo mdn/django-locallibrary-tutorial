@@ -88,7 +88,20 @@ def main():
                     f"got {result['url']!r}"
                 )
 
+            screenshot_dir.mkdir(parents=True, exist_ok=True)
+            screenshot_path = (
+                screenshot_dir / f"{args.scenario}-passed.png"
+            )
+
+            page.screenshot(
+                path=str(screenshot_path),
+                full_page=True,
+            )
+
+            result["screenshot"] = str(screenshot_path)
+
             print(json.dumps(result))
+
 
         except Exception as exc:
             if page is not None:
