@@ -1,0 +1,58 @@
+﻿name: Playwright E2E
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Prepare E2E artifacts
+        run: mkdir -p artifacts/e2e/screenshots
+
+      - name: Install development dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt \
+            > artifacts/e2e/pip-install.log 2>&1
+
+      - name: Install Playwright Chromium
+        run: |
+          python -m playwright install --with-deps chromium \
+            > artifacts/e2e/browser-install.log 2>&1
+
+      - name: Django E2E system check
+        run: |
+          python manage.py check \
+            --settings=locallibrary.settings_e2e \
+            > artifacts/e2e/django-check.log 2>&1
+
+      - name: Run Playwright E2E tests
+        run: |
+          set -o pipefail
+          python -m pytest -v \
+            --html=artifacts/e2e/report.html \
+            --self-contained-html \
+            2>&1 | tee artifacts/e2e/pytest.log
+
+      - name: Upload E2E evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: artifacts/e2e/
+          if-no-files-found: warn
+          retention-days: 7
